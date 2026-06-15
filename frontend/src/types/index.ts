@@ -28,4 +28,10 @@ export interface SeismicEvent {
   depth: number
   originTime: string
   location: string
+  stationIds: string[]
+}
+
+export interface EventStationData {
+  waveform: WaveformData
+  picks: PhasePick[]
 }

@@ -14,6 +14,65 @@
         加载模拟数据
       </button>
 
+      <!-- Events -->
+      <div class="bg-gray-800 rounded-xl p-3">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-cyan-300 font-bold text-sm">地震事件目录</h3>
+          <button
+            v-if="store.selectedEvent"
+            @click="store.selectEvent(null)"
+            class="text-xs text-gray-500 hover:text-gray-300"
+          >
+            取消选择
+          </button>
+        </div>
+        <div
+          v-for="e in store.events"
+          :key="e.id"
+          @click="store.selectEvent(e)"
+          class="bg-gray-700 rounded p-2 mb-1 text-xs cursor-pointer hover:bg-gray-600 transition-colors"
+          :class="store.selectedEvent?.id === e.id ? 'ring-1 ring-amber-500 bg-amber-900/30' : ''"
+        >
+          <div class="flex items-center justify-between">
+            <span class="font-semibold">M{{ e.magnitude }} {{ e.location }}</span>
+          </div>
+          <div class="text-gray-500">深度 {{ e.depth }}km | {{ e.originTime.slice(0, 16) }}</div>
+          <div class="text-gray-500 mt-1">关联台站: {{ e.stationIds.length }} 个</div>
+        </div>
+      </div>
+
+      <!-- Stations -->
+      <div class="bg-gray-800 rounded-xl p-3">
+        <h3 class="text-cyan-300 font-bold text-sm mb-2">
+          台站分布
+          <span v-if="store.selectedEvent" class="text-gray-500 font-normal">（当前事件关联）</span>
+        </h3>
+        <div
+          v-for="s in store.filteredStations"
+          :key="s.id"
+          @click="store.selectStation(s)"
+          class="bg-gray-700 rounded p-2 mb-1 text-sm cursor-pointer hover:bg-gray-600 transition-colors"
+          :class="store.selectedStation?.id === s.id ? 'ring-1 ring-cyan-500' : ''"
+        >
+          {{ s.name }} <span class="text-gray-400 text-xs">({{ s.latitude.toFixed(1) }}, {{ s.longitude.toFixed(1) }})</span>
+        </div>
+        <div v-if="!store.filteredStations.length" class="text-gray-600 text-xs">暂无关联台站</div>
+      </div>
+
+      <!-- Picks -->
+      <div class="bg-gray-800 rounded-xl p-3">
+        <h3 class="text-cyan-300 font-bold text-sm mb-2">
+          震相拾取结果
+          <span v-if="store.selectedStation" class="text-gray-500 font-normal">（{{ store.selectedStation.name }}）</span>
+        </h3>
+        <div v-for="p in store.picks" :key="p.id" class="flex justify-between bg-gray-700 rounded p-2 mb-1 text-sm">
+          <span :class="p.type === 'P' ? 'text-red-400' : 'text-blue-400'">{{ p.type }} 波</span>
+          <span>{{ p.time.toFixed(2) }}s</span>
+          <span class="text-gray-400">{{ (p.confidence * 100).toFixed(0) }}%</span>
+        </div>
+        <div v-if="!store.picks.length" class="text-gray-600 text-xs">加载数据后运行拾取</div>
+      </div>
+
       <!-- STA/LTA Parameters -->
       <div class="bg-gray-800 rounded-xl p-3 space-y-2">
         <h3 class="text-cyan-300 font-bold text-sm">STA/LTA 参数</h3>
@@ -33,44 +92,23 @@
           运行自动拾取
         </button>
       </div>
-
-      <!-- Picks -->
-      <div class="bg-gray-800 rounded-xl p-3">
-        <h3 class="text-cyan-300 font-bold text-sm mb-2">震相拾取结果</h3>
-        <div v-for="p in store.picks" :key="p.id" class="flex justify-between bg-gray-700 rounded p-2 mb-1 text-sm">
-          <span :class="p.type === 'P' ? 'text-red-400' : 'text-blue-400'">{{ p.type }} 波</span>
-          <span>{{ p.time.toFixed(2) }}s</span>
-          <span class="text-gray-400">{{ (p.confidence * 100).toFixed(0) }}%</span>
-        </div>
-        <div v-if="!store.picks.length" class="text-gray-600 text-xs">加载数据后运行拾取</div>
-      </div>
-
-      <!-- Stations -->
-      <div class="bg-gray-800 rounded-xl p-3">
-        <h3 class="text-cyan-300 font-bold text-sm mb-2">台站分布</h3>
-        <div v-for="s in store.stations" :key="s.id"
-          @click="store.selectedStation = s"
-          class="bg-gray-700 rounded p-2 mb-1 text-sm cursor-pointer hover:bg-gray-600"
-          :class="store.selectedStation?.id === s.id ? 'ring-1 ring-cyan-500' : ''">
-          {{ s.name }} <span class="text-gray-400 text-xs">({{ s.latitude.toFixed(1) }}, {{ s.longitude.toFixed(1) }})</span>
-        </div>
-      </div>
-
-      <!-- Events -->
-      <div class="bg-gray-800 rounded-xl p-3">
-        <h3 class="text-cyan-300 font-bold text-sm mb-2">地震事件目录</h3>
-        <div v-for="e in store.events" :key="e.id" class="bg-gray-700 rounded p-2 mb-1 text-xs">
-          M{{ e.magnitude }} {{ e.location }}
-          <div class="text-gray-500">深度 {{ e.depth }}km | {{ e.originTime.slice(0, 16) }}</div>
-        </div>
-      </div>
     </div>
 
     <!-- Main: Waveform Charts -->
     <div class="flex-1 flex flex-col gap-2 p-4 overflow-y-auto">
+      <div v-if="store.selectedEvent || store.selectedStation" class="bg-gray-800 rounded-xl p-3 flex items-center gap-4">
+        <div v-if="store.selectedEvent" class="flex items-center gap-2">
+          <span class="text-xs text-gray-500">当前事件:</span>
+          <span class="text-sm text-amber-400 font-semibold">M{{ store.selectedEvent.magnitude }} {{ store.selectedEvent.location }}</span>
+        </div>
+        <div v-if="store.selectedStation" class="flex items-center gap-2">
+          <span class="text-xs text-gray-500">当前台站:</span>
+          <span class="text-sm text-cyan-400 font-semibold">{{ store.selectedStation.name }}</span>
+        </div>
+      </div>
       <WaveformChart v-if="store.waveform" />
       <div v-else class="flex-1 flex items-center justify-center text-gray-600">
-        请上传数据或加载模拟波形
+        请选择事件或上传数据
       </div>
     </div>
   </div>
