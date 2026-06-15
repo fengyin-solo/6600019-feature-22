@@ -2,6 +2,16 @@ import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type { WaveformData, PhasePick, Station, SeismicEvent, EventStationData } from '../types'
 
+const STORAGE_KEY = 'seismic_waveform_state_v1'
+
+interface PersistedState {
+  selectedEventId: string | null
+  selectedStationId: string | null
+  staWindow: number
+  ltaWindow: number
+  threshold: number
+}
+
 export const useSeismicStore = defineStore('seismic', () => {
   const waveform = ref<WaveformData | null>(null)
   const picks = ref<PhasePick[]>([])
@@ -26,6 +36,67 @@ export const useSeismicStore = defineStore('seismic', () => {
   ])
 
   const eventStationCache = new Map<string, EventStationData>()
+
+  function saveState() {
+    if (typeof localStorage === 'undefined') return
+    const state: PersistedState = {
+      selectedEventId: selectedEvent.value?.id || null,
+      selectedStationId: selectedStation.value?.id || null,
+      staWindow: staWindow.value,
+      ltaWindow: ltaWindow.value,
+      threshold: threshold.value,
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    } catch (e) {
+      console.warn('Failed to save state to localStorage:', e)
+    }
+  }
+
+  function restoreState() {
+    if (typeof localStorage === 'undefined') return
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY)
+      if (!saved) return
+      const state: PersistedState = JSON.parse(saved)
+
+      staWindow.value = typeof state.staWindow === 'number' ? state.staWindow : 1.0
+      ltaWindow.value = typeof state.ltaWindow === 'number' ? state.ltaWindow : 10.0
+      threshold.value = typeof state.threshold === 'number' ? state.threshold : 3.5
+
+      if (state.selectedEventId) {
+        const event = events.value.find(e => e.id === state.selectedEventId)
+        if (event) {
+          selectedEvent.value = event
+          filteredStations.value = stations.value.filter(s => event.stationIds.includes(s.id))
+
+          const stationId = state.selectedStationId || filteredStations.value[0]?.id
+          if (stationId) {
+            const station = filteredStations.value.find(s => s.id === stationId) || filteredStations.value[0]
+            if (station) {
+              selectedStation.value = station
+              const data = generateEventStationData(event, station)
+              waveform.value = data.waveform
+              picks.value = [...data.picks]
+            }
+          }
+        }
+      } else if (state.selectedStationId) {
+        const station = stations.value.find(s => s.id === state.selectedStationId)
+        if (station) {
+          selectedStation.value = station
+          filteredStations.value = [...stations.value]
+          waveform.value = generateMockWaveform()
+          picks.value = [
+            { id: 'p1', type: 'P', time: 10.2, confidence: 0.92, method: 'STA/LTA' },
+            { id: 'p2', type: 'S', time: 22.5, confidence: 0.88, method: 'STA/LTA' },
+          ]
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to restore state from localStorage:', e)
+    }
+  }
 
   function getEventStationKey(eventId: string, stationId: string): string {
     return `${eventId}_${stationId}`
@@ -162,6 +233,7 @@ export const useSeismicStore = defineStore('seismic', () => {
       selectedStation.value = null
       waveform.value = null
       picks.value = []
+      saveState()
       return
     }
 
@@ -174,6 +246,7 @@ export const useSeismicStore = defineStore('seismic', () => {
       selectedStation.value = null
       waveform.value = null
       picks.value = []
+      saveState()
     }
   }
 
@@ -186,12 +259,14 @@ export const useSeismicStore = defineStore('seismic', () => {
         { id: 'p1', type: 'P', time: 10.2, confidence: 0.92, method: 'STA/LTA' },
         { id: 'p2', type: 'S', time: 22.5, confidence: 0.88, method: 'STA/LTA' },
       ]
+      saveState()
       return
     }
 
     const data = generateEventStationData(selectedEvent.value, station)
     waveform.value = data.waveform
     picks.value = [...data.picks]
+    saveState()
   }
 
   function generateMockWaveform(): WaveformData {
@@ -245,6 +320,7 @@ export const useSeismicStore = defineStore('seismic', () => {
       { id: 'p1', type: 'P', time: 10.2, confidence: 0.92, method: 'STA/LTA' },
       { id: 'p2', type: 'S', time: 22.5, confidence: 0.88, method: 'STA/LTA' },
     ]
+    saveState()
   }
 
   function staLtaPicking(): PhasePick[] {
@@ -292,9 +368,11 @@ export const useSeismicStore = defineStore('seismic', () => {
       if (resp.ok) {
         const data = await resp.json()
         selectedEvent.value = null
+        selectedStation.value = null
         filteredStations.value = [...stations.value]
         waveform.value = data.waveform
         picks.value = data.picks || []
+        saveState()
       }
     } catch {
       loadMockData()
@@ -303,10 +381,16 @@ export const useSeismicStore = defineStore('seismic', () => {
     }
   }
 
+  watch([staWindow, ltaWindow, threshold], () => {
+    saveState()
+  })
+
+  restoreState()
+
   return {
     waveform, picks, selectedStation, selectedEvent, filteredStations,
     staWindow, ltaWindow, threshold, isLoading, events, stations,
     selectEvent, selectStation, loadMockData, staLtaPicking, uploadAndAnalyze,
-    generateMockWaveform, generateEventStationData
+    generateMockWaveform, generateEventStationData, saveState, restoreState
   }
 })
